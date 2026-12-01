@@ -102,3 +102,22 @@ describe('buildAiSeniorPlan', () => {
     expect(merged.semesters[0].title).toBe(plan.semesters[0].title);
   });
 });
+
+import { aiCourseRecs } from './aiPlan';
+describe('aiCourseRecs (교과목 가이드)', () => {
+  it('AI 1차 선택을 core→support→explore 순으로, 이수 과목은 빼고, 선수 상태를 붙인다', () => {
+    const recs = aiCourseRecs(
+      { courses: [
+        { id: 'net', fit_reason: 'b', priority: 'support' },
+        { id: 'os', fit_reason: 'a', priority: 'core' },
+        { id: 'ds', fit_reason: 'x', priority: 'core' },
+        { id: 'zzz_none', fit_reason: 'y', priority: 'core' },
+      ] },
+      ['ds'],
+    );
+    expect(recs.map((x) => x.course.id)).toEqual(['os', 'net']);
+    expect(recs[0]).toMatchObject({ rank: 1, why: 'a', priority: 'core' });
+    for (const p of recs[1].pre) expect(p.status).toBe(p.id === 'ds' ? 'taken' : p.id === 'os' ? 'listed' : 'missing');
+    expect(recs[1].pre.map((p) => p.id)).toEqual(COURSE_BY_ID.net.pre ?? []);
+  });
+});

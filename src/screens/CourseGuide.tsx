@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Cta, Icon, TopBar } from '../components/ui';
 import { CATEGORY_ORDER, COURSE_BY_ID, type Category, type Course } from '../data/catalog';
 import { FIELDS } from '../data/profiles';
+import { AI_ENABLED, hasAiPlan, runAiPlan } from '../lib/aiPlan';
+import { aiCourseRecs } from '../logic/aiPlan';
 import { gradStatus, recommendCourses } from '../logic/plan';
 import { displayName, useApp } from '../state/store';
 
@@ -75,7 +77,17 @@ export default function CourseGuide() {
   const profile = useApp((s) => s.profile) ?? { entryYear: 24, grade: 3, semester: 1 as const };
   const [open, setOpen] = useState(false);
   const name = useApp((s) => displayName(s.user));
-  const recs = useMemo(() => recommendCourses(r, taken, profile), [r, taken, profile]);
+  // 라이브 모드: AI 1차 선택 결과를 그대로 보여 준다 (결과 화면에서 미리 시작해 둔 실행을 이어받는다)
+  const ai = useApp((s) => s.ai);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (AI_ENABLED && !hasAiPlan()) runAiPlan().catch(() => undefined);
+  }, [retry]);
+  const ruleRecs = useMemo(() => (AI_ENABLED ? [] : recommendCourses(r, taken, profile)), [r, taken, profile]);
+  const aiRecs = useMemo(() => (AI_ENABLED && ai?.select ? aiCourseRecs(ai.select, taken) : null), [ai?.select, taken]);
+  const recs: { course: Course; rank: number; pre: ReturnType<typeof recommendCourses>[number]['pre']; why?: string }[] = AI_ENABLED ? aiRecs ?? [] : ruleRecs;
+  const aiWaiting = AI_ENABLED && !aiRecs;
+  const aiError = aiWaiting && ai?.error ? ai.error.message : null;
   const g = gradStatus(taken);
 
   const coreSegs: Seg[] = [
@@ -137,7 +149,22 @@ export default function CourseGuide() {
         )}
 
         <section className="card" style={{ padding: '4px 16px' }}>
-          {recs.map(({ course: c, rank, pre }) => (
+          {aiWaiting && (
+            <div className="rec-wait" role="status" aria-live="polite">
+              {aiError ? (
+                <>
+                  <p>{aiError}</p>
+                  <button className="btn btn-primary" style={{ width: 'auto', padding: '0 22px' }} onClick={() => setRetry((n) => n + 1)}>다시 시도</button>
+                </>
+              ) : (
+                <>
+                  <span className="rec-spin" aria-hidden />
+                  <p>선배들이 나에게 맞는 과목을 고르고 있어요. 30초~1분쯤 걸려요.</p>
+                </>
+              )}
+            </div>
+          )}
+          {recs.map(({ course: c, rank, pre, why }) => (
             <div className="rec" key={c.id}>
               <div className={`rank${rank <= 3 ? ' top' : ''}`}>{rank}</div>
               <div className="rec-body">
@@ -146,7 +173,7 @@ export default function CourseGuide() {
                   <span className={`pill cat-${CAT_SHORT[c.cat]}`}>{CAT_SHORT[c.cat]}</span>
                   {c.tenK && <span className="pill tenk">1만라인</span>}
                 </div>
-                <p className="rec-why">{c.why}</p>
+                <p className="rec-why">{why ?? c.why}</p>
                 {pre.map((p) => (
                   <div className="pre" key={p.id}>
                     <span className="k">선수</span>

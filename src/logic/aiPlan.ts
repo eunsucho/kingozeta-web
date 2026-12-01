@@ -3,7 +3,7 @@
 // AI 출력에 없는 값(제목·개설 안내·선수과목 안내)은 코드로 계산한다.
 import { ACTIVITY_BY_ID, COURSE_BY_ID } from '../data/catalog';
 import type { Persona } from '../data/profiles';
-import { prereqNoticeText, semesterTitle, termLabel, type PlanItem, type Ref, type SemesterPlan, type SeniorPlan } from './plan';
+import { prereqNoticeText, semesterTitle, termLabel, type CourseRec, type PlanItem, type PreStatus, type Ref, type SemesterPlan, type SeniorPlan } from './plan';
 import type { Result } from './scoring';
 
 export interface SelectView {
@@ -45,6 +45,28 @@ export const ACT_TO_WEB: Record<string, string> = {
 };
 
 const trimEnd = (s: string) => s.replace(/\s+$/, '');
+
+const PRIORITY_ORDER: Record<string, number> = { core: 0, support: 1, explore: 2 };
+
+/** 교과목 가이드용: AI 1차 선택 결과를 추천 순위 목록으로 (core → support → explore, 같은 등급은 AI 순서 유지) */
+export function aiCourseRecs(select: SelectView, takenIds: string[]): (CourseRec & { why: string; priority: string })[] {
+  const taken = new Set(takenIds);
+  const picked = select.courses
+    .map((x, i) => ({ ...x, i, course: COURSE_BY_ID[x.id] }))
+    .filter((x) => x.course && !taken.has(x.id))
+    .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) || a.i - b.i);
+  const ids = picked.map((x) => x.id);
+  return picked.map((x, i) => ({
+    course: x.course,
+    rank: i + 1,
+    why: x.fit_reason,
+    priority: x.priority,
+    pre: (x.course.pre ?? []).map((id) => {
+      const j = ids.indexOf(id);
+      return { id, name: COURSE_BY_ID[id]?.name ?? id, status: taken.has(id) ? 'taken' : j >= 0 ? 'listed' : 'missing', rank: j >= 0 ? j + 1 : undefined } as PreStatus;
+    }),
+  }));
+}
 
 export function buildAiSeniorPlan(r: Result, taken: string[], views: AiStageViews): SeniorPlan {
   const main: Persona = r.car === 'J' ? 'industry' : 'grad';

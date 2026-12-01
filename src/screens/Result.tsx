@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Cta, Sheet, TopBar } from '../components/ui';
 import { FIELDS, ROLES, TYPES } from '../data/profiles';
 import { signInWithGoogle } from '../lib/supabase';
+import { AI_ENABLED, hasAiPlan, runAiPlan } from '../lib/aiPlan';
 import { LEVEL_NAME, neighborTypes } from '../logic/scoring';
 import { TypeCards } from '../components/TypeCards';
 import { setState, useApp } from '../state/store';
@@ -20,6 +21,11 @@ export default function ResultScreen() {
   const x = 50 - (r.carSum / 10) * 36;
   const y = 50 - (r.appSum / 10) * 36;
   const nb = neighborTypes(r);
+
+  // 라이브 모드: 결과를 읽는 동안 AI 1차 선택을 미리 시작한다 (교과목 가이드·선배 플랜이 이어받는다)
+  useEffect(() => {
+    if (AI_ENABLED && !hasAiPlan()) runAiPlan().catch(() => undefined);
+  }, [r.code]);
 
   const next = () => {
     if (!user && !asked) {
