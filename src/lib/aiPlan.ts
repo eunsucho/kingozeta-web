@@ -35,17 +35,29 @@ export class AiStageError extends Error {
   }
 }
 
+/** 끝나지 않는 Promise 가 화면을 무한 로딩으로 만들지 않도록 시간 제한을 건다 */
+function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
+  return new Promise<T>((ok, ng) => {
+    const t = window.setTimeout(() => ng(onTimeout()), ms);
+    p.then((v) => { window.clearTimeout(t); ok(v); }, (e) => { window.clearTimeout(t); ng(e); });
+  });
+}
+
 async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, body: unknown) {
-  const token = await accessToken();
+  // 로그인 세션 읽기가 멈추는 경우(같은 사이트 탭 여러 개일 때 세션 잠금 대기)를 끊는다
+  const token = await withTimeout(accessToken(), 8000, () => new AiStageError(stage, '로그인 정보를 읽지 못했어요. 이 사이트를 연 다른 탭을 닫고 새로고침해 주세요.', true));
   const t0 = performance.now();
+  setStage(stage);
   let res: Response;
   try {
     res = await fetch(`${FUNCTIONS_URL}/${fn}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? import.meta.env.VITE_SUPABASE_ANON_KEY}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(150000),
     });
-  } catch {
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError') throw new AiStageError(stage, `서버 응답이 2분 넘게 없어요 (${stage}). 다시 시도해 주세요.`, true);
     throw new AiStageError(stage, '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.', true);
   }
   const ms = Math.round(performance.now() - t0);
@@ -56,6 +68,7 @@ async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, b
 }
 
 const patchAi = (fn: (a: AiRunState) => Partial<AiRunState>) => setState((s) => ({ ai: s.ai ? { ...s.ai, ...fn(s.ai) } : s.ai }));
+const setStage = (stage: string) => patchAi(() => ({ stage, stageAt: Date.now() }));
 const views = (a: AiRunState): AiStageViews | null =>
   a.select && a.paths.industry && a.paths.grad ? { select: a.select, paths: { industry: a.paths.industry, grad: a.paths.grad }, details: a.details } : null;
 

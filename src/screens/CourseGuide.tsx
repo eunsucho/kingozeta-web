@@ -81,8 +81,16 @@ export default function CourseGuide() {
   const ai = useApp((s) => s.ai);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (AI_ENABLED && !hasAiPlan()) runAiPlan().catch(() => undefined);
+    if (AI_ENABLED && !hasAiPlan()) runAiPlan({ fresh: retry > 0 }).catch(() => undefined);
   }, [retry]);
+  // 기다리는 시간 표시 (무한 로딩처럼 보이지 않게)
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!AI_ENABLED || ai?.select) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [ai?.select]);
+  const waitSec = ai?.stageAt ? Math.max(0, Math.round((now - ai.stageAt) / 1000)) : 0;
   const ruleRecs = useMemo(() => (AI_ENABLED ? [] : recommendCourses(r, taken, profile)), [r, taken, profile]);
   const aiRecs = useMemo(() => (AI_ENABLED && ai?.select ? aiCourseRecs(ai.select, taken) : null), [ai?.select, taken]);
   const recs: { course: Course; rank: number; pre: ReturnType<typeof recommendCourses>[number]['pre']; why?: string }[] = AI_ENABLED ? aiRecs ?? [] : ruleRecs;
@@ -154,12 +162,16 @@ export default function CourseGuide() {
               {aiError ? (
                 <>
                   <p>{aiError}</p>
-                  <button className="btn btn-primary" style={{ width: 'auto', padding: '0 22px' }} onClick={() => setRetry((n) => n + 1)}>다시 시도</button>
+                  <button className="btn btn-primary" style={{ width: 'auto', padding: '0 22px' }} onClick={() => setRetry((n) => n + 1)}>처음부터 다시</button>
                 </>
               ) : (
                 <>
                   <span className="rec-spin" aria-hidden />
                   <p>선배들이 나에게 맞는 과목을 고르고 있어요. 30초~1분쯤 걸려요.</p>
+                  <small className="rec-wait-sub">{ai?.stage ? `${ai.stage} · ${waitSec}초` : '준비 중'}</small>
+                  {waitSec >= 90 && (
+                    <button className="btn btn-primary" style={{ width: 'auto', padding: '0 22px' }} onClick={() => setRetry((n) => n + 1)}>처음부터 다시</button>
+                  )}
                 </>
               )}
             </div>
