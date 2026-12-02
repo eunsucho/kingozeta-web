@@ -12,6 +12,7 @@ import Analyzing from './screens/Analyzing';
 import ResultScreen from './screens/Result';
 import CourseGuide from './screens/CourseGuide';
 import ActivityGuide from './screens/ActivityGuide';
+import CourseDetail from './screens/CourseDetail';
 import SeniorLoading from './screens/SeniorLoading';
 import SeniorOverview from './screens/SeniorOverview';
 import Chat from './screens/Chat';
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="/analyzing" element={<Auth><Analyzing /></Auth>} />
         <Route path="/result" element={<Auth><Need result><ResultScreen /></Need></Auth>} />
         <Route path="/guide/courses" element={<Auth><Need result><CourseGuide /></Need></Auth>} />
+        <Route path="/course/:id" element={<Auth><CourseDetail /></Auth>} />
         <Route path="/guide/activities" element={<Auth><Need result><ActivityGuide /></Need></Auth>} />
         <Route path="/seniors/loading" element={<Auth><Need result><SeniorLoading /></Need></Auth>} />
         <Route path="/seniors" element={<Auth><Need result plan><SeniorOverview /></Need></Auth>} />

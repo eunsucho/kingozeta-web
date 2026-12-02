@@ -45,6 +45,8 @@ export interface AiRunState {
   stageAt?: number;
 }
 
+export type CourseReaction = 'like' | 'pass';
+
 export interface AppState {
   profile: Profile | null;
   taken: string[];
@@ -60,6 +62,8 @@ export interface AppState {
   /** UT 참가자 코드 (선택 입력, 예: P01). 채팅·추천 로그에 같이 남긴다 */
   participantCode: string;
   ai: AiRunState | null;
+  /** A/B 테스트: 추천 과목에 남긴 반응 (마음에 들어요 · 넘기기 · 담기) */
+  courseReact: Record<string, CourseReaction>;
 }
 
 const KEY = 'sw-mbti:v5';
@@ -78,6 +82,7 @@ export const initialState = (): AppState => ({
   loginAsked: false,
   participantCode: '',
   ai: null,
+  courseReact: {},
 });
 
 const LEGACY_FIELD: Record<string, string> = { E: 'S', C: 'X' };
@@ -163,3 +168,13 @@ export function resetAll() {
 export const displayName = (u: AppState['user']) => u?.name?.trim() || u?.email?.split('@')[0] || '회원';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
+
+/** 추천 과목 반응 남기기. 같은 반응을 다시 누르면 지운다 */
+export const toggleReact = (id: string, r: CourseReaction) =>
+  setState((s) => {
+    const next = { ...s.courseReact };
+    if (next[id] === r) delete next[id];
+    else next[id] = r;
+    return { courseReact: next };
+  });
+export const setReact = (id: string, r: CourseReaction) => setState((s) => ({ courseReact: { ...s.courseReact, [id]: r } }));

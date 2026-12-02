@@ -1,23 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Cta, Icon, TopBar } from '../components/ui';
-import { CATEGORY_ORDER, COURSE_BY_ID, type Category, type Course } from '../data/catalog';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { BasketTray, BasketView, DeckView, ListView, PickView, type Rec } from '../abtest/Variants';
+import { readVariant, saveVariant, VARIANTS, type Variant } from '../abtest/variant';
+import '../abtest/abtest.css';
+import { Cta, Icon, Sheet, TopBar } from '../components/ui';
+import { CATEGORY_ORDER, COURSE_BY_ID, type Course } from '../data/catalog';
 import { FIELDS } from '../data/profiles';
 import { AI_ENABLED, hasAiPlan, runAiPlan } from '../lib/aiPlan';
 import { aiCourseRecs } from '../logic/aiPlan';
 import { gradStatus, recommendCourses } from '../logic/plan';
 import { displayName, useApp } from '../state/store';
 
-const CAT_SHORT: Record<Category, string> = {
-  '전공코어 기초필수': '기초필수',
-  전공코어: '전공코어',
-  전공심화: '전공심화',
-  전공실험: '전공실험',
-  학석공통: '학석공통',
-  프로젝트: '프로젝트',
-  창업: '창업',
-  교양: '교양',
-};
 
 
 interface Seg {
@@ -77,6 +70,18 @@ export default function CourseGuide() {
   const profile = useApp((s) => s.profile) ?? { entryYear: 24, grade: 3, semester: 1 as const };
   const [open, setOpen] = useState(false);
   const name = useApp((s) => displayName(s.user));
+  // A/B 버전: ?v=a~d 또는 제목 길게 누르기
+  const { search } = useLocation();
+  const [variant, setVariant] = useState<Variant>(() => readVariant(search));
+  const [picker, setPicker] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(search).get('v')) setVariant(readVariant(search));
+  }, [search]);
+  const press = useRef<number>();
+  const pressOn = () => {
+    press.current = window.setTimeout(() => setPicker(true), 600);
+  };
+  const pressOff = () => window.clearTimeout(press.current);
   // 라이브 모드: AI 1차 선택 결과를 그대로 보여 준다 (결과 화면에서 미리 시작해 둔 실행을 이어받는다)
   const ai = useApp((s) => s.ai);
   const [retry, setRetry] = useState(0);
@@ -93,7 +98,7 @@ export default function CourseGuide() {
   const waitSec = ai?.stageAt ? Math.max(0, Math.round((now - ai.stageAt) / 1000)) : 0;
   const ruleRecs = useMemo(() => (AI_ENABLED ? [] : recommendCourses(r, taken, profile)), [r, taken, profile]);
   const aiRecs = useMemo(() => (AI_ENABLED && ai?.select ? aiCourseRecs(ai.select, taken) : null), [ai?.select, taken]);
-  const recs: { course: Course; rank: number; pre: ReturnType<typeof recommendCourses>[number]['pre']; why?: string }[] = AI_ENABLED ? aiRecs ?? [] : ruleRecs;
+  const recs: Rec[] = AI_ENABLED ? aiRecs ?? [] : ruleRecs;
   const aiWaiting = AI_ENABLED && !aiRecs;
   const aiError = aiWaiting && ai?.error ? ai.error.message : null;
   const g = gradStatus(taken, profile.entryYear);
@@ -108,10 +113,17 @@ export default function CourseGuide() {
   const takenByCat = CATEGORY_ORDER.map((cat) => ({ cat, list: taken.map((id) => COURSE_BY_ID[id]).filter((c): c is Course => !!c && c.cat === cat) })).filter((x) => x.list.length);
 
   return (
-    <div className="screen flush">
-      <TopBar title="교과목 가이드" right="2 / 3" />
+    <div className="screen flush ab-white">
+      <TopBar
+        title={
+          <span className="ab-title-press" onPointerDown={pressOn} onPointerUp={pressOff} onPointerLeave={pressOff} onContextMenu={(e) => e.preventDefault()}>
+            교과목 가이드
+          </span>
+        }
+        right="2 / 3"
+      />
       <div className="screen" style={{ gap: 14 }}>
-        <div style={{ marginTop: 10 }}>
+        <div className="ab-h" style={{ marginTop: 10 }}>
           {/* 교과는 Layer 2(분야·직무)로 고르므로 관심 분야로 부른다 */}
           <h1 className="h1">{`${FIELDS[r.field].name}에 관심 있는\n${name}님께 이 과목을 추천해요`}</h1>
         </div>
@@ -156,7 +168,7 @@ export default function CourseGuide() {
           </div>
         )}
 
-        <section className="card" style={{ padding: '4px 16px' }}>
+        <section className={`ab-recs v-${variant}`}>
           {aiWaiting && (
             <div className="rec-wait" role="status" aria-live="polite">
               {aiError ? (
@@ -176,34 +188,40 @@ export default function CourseGuide() {
               )}
             </div>
           )}
-          {recs.map(({ course: c, rank, pre, why }) => (
-            <div className="rec" key={c.id}>
-              <div className={`rank${rank <= 3 ? ' top' : ''}`}>{rank}</div>
-              <div className="rec-body">
-                <div className="rec-head">
-                  <b>{c.name}</b>
-                  <span className={`pill cat-${CAT_SHORT[c.cat]}`}>{CAT_SHORT[c.cat]}</span>
-                  {c.tenK && <span className="pill tenk">1만라인</span>}
-                </div>
-                <p className="rec-why">{why ?? c.why}</p>
-                {pre.map((p) => (
-                  <div className="pre" key={p.id}>
-                    <span className="k">선수</span>
-                    <span className="n">{p.name}</span>
-                    {p.status === 'listed' && <span className="up">↑ {p.rank}위에 있어요</span>}
-                    {p.status === 'missing' && <span className="up">먼저 들어야 해요</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+          {!aiWaiting && variant === 'a' && <ListView recs={recs} />}
+          {!aiWaiting && variant === 'b' && <DeckView recs={recs} />}
+          {!aiWaiting && variant === 'c' && <PickView recs={recs} />}
+          {!aiWaiting && variant === 'd' && <BasketView recs={recs} />}
         </section>
       </div>
       <Cta>
+        {variant === 'd' && !aiWaiting && <BasketTray recs={recs} taken={taken} entryYear={profile.entryYear} />}
         <button className="btn btn-primary" onClick={() => nav('/guide/activities')}>
           비교과 추천 보기
         </button>
       </Cta>
+      {picker && (
+        <Sheet onClose={() => setPicker(false)}>
+          <p className="ab-picker-t">보기 버전 (진행자용)</p>
+          <div className="ab-picker">
+            {VARIANTS.map((v) => (
+              <button
+                key={v.id}
+                className={variant === v.id ? 'on' : ''}
+                onClick={() => {
+                  saveVariant(v.id);
+                  setVariant(v.id);
+                  setPicker(false);
+                  nav(`/guide/courses?v=${v.id}`, { replace: true });
+                }}
+              >
+                <b>{v.name}</b>
+                <span>{v.desc}</span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }
