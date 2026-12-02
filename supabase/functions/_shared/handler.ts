@@ -9,7 +9,7 @@ const isInt = (v: unknown, a: number, b: number): v is number => Number.isIntege
 export function parseInput(raw: any): AiInput {
   if (!raw || typeof raw !== 'object') throw bad('input 이 없습니다.');
   const { profile: p, result: r, scenes, taken, typeInfo: t } = raw;
-  if (!p || !isInt(p.entryYear, 20, 40) || !isInt(p.grade, 1, 8) || ![1, 2].includes(p.semester)) throw bad('profile 이 올바르지 않습니다.');
+  if (!p || !isInt(p.entryYear, 0, 40) || !isInt(p.grade, 1, 8) || ![1, 2].includes(p.semester)) throw bad('profile 이 올바르지 않습니다.');
   if (!r || !['M', 'S'].includes(r.app) || !['J', 'G'].includes(r.car) || !['JM', 'JS', 'GM', 'GS'].includes(r.type) || !['A', 'S', 'W', 'X'].includes(r.field)) throw bad('result 가 올바르지 않습니다.');
   if (![r.appLevel, r.carLevel].every((x) => isInt(x, 1, 3)) || !isInt(r.appSum, -10, 10) || !isInt(r.carSum, -10, 10)) throw bad('result 점수가 올바르지 않습니다.');
   if (!['P', 'U', 'K'].includes(r.role1) || (r.role2 !== null && !['P', 'U', 'K'].includes(r.role2)) || !isStr(r.code, 20) || !Array.isArray(r.tags)) throw bad('result 역할이 올바르지 않습니다.');

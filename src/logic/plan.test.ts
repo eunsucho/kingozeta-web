@@ -70,8 +70,14 @@ describe('graduationProgress', () => {
   it('24학번 이후 요건은 코어 7(자유 3)·심화 11, 23학번 이전은 null', () => {
     expect(getGraduationRequirement(24)).toMatchObject({ coreRequired: 7, coreFreeRequired: 3, foundationIncluded: true, advancedRequired: 11, internshipRequired: true, source: 'supabase' });
     expect(getGraduationRequirement(26)?.coreRequired).toBe(7);
-    expect(getGraduationRequirement(23)).toBeNull();
-    expect(graduationProgress(23, TAKEN, recs2)).toBeNull();
+    // 24학번 전: 코어 11(기초필수 없음)·심화 7, 1만라인은 22학번부터
+    expect(getGraduationRequirement(23)).toMatchObject({ coreRequired: 11, foundationIncluded: false, coreFreeRequired: 11, advancedRequired: 7, tenKRequired: 2 });
+    expect(getGraduationRequirement(20)).toMatchObject({ coreRequired: 11, advancedRequired: 7, internshipRequired: true, tenKRequired: 0 });
+    expect(getGraduationRequirement(16)).toMatchObject({ coreRequired: 11, internshipRequired: false, tenKRequired: 0 });
+    expect(getGraduationRequirement(24)?.tenKRequired).toBe(2);
+    // 24학번 전은 기초필수 4과목도 전공코어로 센다
+    expect(graduationProgress(23, ['ds', 'algo'], [])!.core).toMatchObject({ required: 11, taken: 2 });
+    expect(graduationProgress(24, ['ds', 'algo'], [])!.core).toMatchObject({ required: 3, taken: 0 });
   });
   it('들은 과목과 추천이 채우는 개수를 센다', () => {
     const g = graduationProgress(24, TAKEN, recs2)!;

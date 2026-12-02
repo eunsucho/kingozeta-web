@@ -96,7 +96,7 @@ export default function CourseGuide() {
   const recs: { course: Course; rank: number; pre: ReturnType<typeof recommendCourses>[number]['pre']; why?: string }[] = AI_ENABLED ? aiRecs ?? [] : ruleRecs;
   const aiWaiting = AI_ENABLED && !aiRecs;
   const aiError = aiWaiting && ai?.error ? ai.error.message : null;
-  const g = gradStatus(taken);
+  const g = gradStatus(taken, profile.entryYear);
 
   const coreSegs: Seg[] = [
     ...Array.from({ length: g.basics.total }, (_, i) => ({ on: i < g.basics.done, tone: 'base' as const })),
@@ -124,11 +124,11 @@ export default function CourseGuide() {
           <div className="rings">
             <Ring segs={coreSegs} label="전공코어" />
             <Ring segs={advSegs} label="전공심화" />
-            <Ring segs={tenKSegs} label="1만라인" />
+            {g.tenK.total > 0 && <Ring segs={tenKSegs} label="1만라인" />}
           </div>
           <div className="legend">
-            <span><i className="base" />전공코어 기초필수</span>
-            <span><i className="pick" />전공코어 선택과목</span>
+            {g.basics.total > 0 && <span><i className="base" />전공코어 기초필수</span>}
+            <span><i className="pick" />{g.basics.total > 0 ? '전공코어 선택과목' : '전공코어'}</span>
             <span><i className="adv" />전공심화</span>
           </div>
         </section>

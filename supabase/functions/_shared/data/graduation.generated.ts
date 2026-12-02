@@ -18,6 +18,8 @@ export interface GraduationRequirement {
   advancedRequired: number;
   /** 졸업평가 인턴십이 필요한지 (null 이면 미확인) */
   internshipRequired: boolean | null;
+  /** 1만라인프로젝트 지정 과목 이수 수 (22학번부터 2, 그 전은 0). Supabase graduation_requirements 의 10k_major_2022-2023·10k_major_2024~ 기준 */
+  tenKRequired: number;
   source: 'supabase';
   notes: string;
 }
@@ -70,10 +72,13 @@ const ROWS: GraduationRow[] = [
 // </generated:graduation_summary>
 
 const FOUNDATION_COUNT = 4; // 기초필수 4개 고정
-/** 서비스 대상 학번 (12/1 팀 결정: 24학번 이후, 선택지 24~26). 넓히려면 팀 결정 후 이 값과 학번 선택 화면을 같이 바꾼다. */
-export const SERVICE_FROM_YEAR = 24;
+/** 1만라인프로젝트: 22학번부터 지정 과목 2과목 (상세 규칙 10k_major_2022-2023, 10k_major_2024~) */
+const TEN_K_FROM_YEAR = 22;
+const TEN_K_COUNT = 2;
+/** 서비스 대상 학번의 시작. 12/2 부터 모든 학번 (Supabase graduation_summary 에 ~16·17~21·22~23·24~ 가 있다). 학번 선택 화면(Grade.tsx)과 같이 본다. */
+export const SERVICE_FROM_YEAR = 0;
 
-/** 학번 → 졸업요건. 서비스 대상(24학번 이후)이 아니거나 표에 해당 학번이 없으면 null. */
+/** 학번 → 졸업요건. 표에 해당 학번이 없으면 null. */
 export function getGraduationRequirement(entryYear: number): GraduationRequirement | null {
   if (!Number.isFinite(entryYear) || entryYear < SERVICE_FROM_YEAR) return null;
   const row = ROWS.find((r) => r.fromYear <= entryYear && (r.toYear == null || entryYear <= r.toYear));
@@ -86,6 +91,7 @@ export function getGraduationRequirement(entryYear: number): GraduationRequireme
     coreFreeRequired: row.foundationIncluded ? row.coreRequired - FOUNDATION_COUNT : row.coreRequired,
     advancedRequired: row.advancedRequired,
     internshipRequired: row.internshipRequired,
+    tenKRequired: entryYear >= TEN_K_FROM_YEAR ? TEN_K_COUNT : 0,
     source: 'supabase',
     notes: `Supabase graduation_summary (${row.fromYear}~${row.toYear ?? ''}학번)`,
   };

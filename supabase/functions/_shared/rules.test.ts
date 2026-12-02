@@ -112,7 +112,11 @@ describe('졸업요건·규칙 문구', () => {
     expect(g.core_free_required).toBe(3);
     expect(g.advanced_required).toBe(11);
     expect(g.source).toBe('supabase');
-    expect(graduationContext(22, [])).toBeNull();
+    const g22 = graduationContext(22, ['ds', 'algo'])!;
+    expect(g22.core_free_required).toBe(11);
+    expect(g22.core_free_taken).toBe(2);
+    expect(g22.advanced_required).toBe(7);
+    expect(g22.foundation_not_taken).toEqual([]);
   });
   it('규칙 문구에 현재 학기와 개수 상한이 들어간다', () => {
     expect(placementRules(['3-1', '3-2']).join(' ')).toContain('3-1');

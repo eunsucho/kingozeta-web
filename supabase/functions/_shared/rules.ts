@@ -50,14 +50,17 @@ export function graduationContext(entryYear: number, takenSlugs: string[]) {
   if (!req) return null;
   const taken = new Set(takenSlugs);
   const count = (cat: string) => COURSES.filter((c) => c.cat === cat && taken.has(c.id)).length;
+  // 24학번 이후: 기초필수 4과목은 따로, 코어는 자유 선택분만 센다. 그 전 학번: 기초필수가 없어 4과목도 전공코어로 센다
+  const coreTaken = req.foundationIncluded ? count('전공코어') : count('전공코어') + count('전공코어 기초필수');
   return {
     source: req.source,
-    note: '임시 졸업요건(24학번 이후 기본값)이며 확정 전이다. 참고 정보로만 쓰고, 졸업을 보장한다고 말하지 않는다.',
+    note: `${req.fromYear ? `${req.fromYear}학번` : ''}~${req.toYear != null ? `${req.toYear}학번` : ''} 졸업요건(학과 확인 전)이다. 참고 정보로만 쓰고, 졸업을 보장한다고 말하지 않는다.`,
     core_required_total: req.coreRequired,
+    foundation_required: req.foundationIncluded,
     core_free_required: req.coreFreeRequired,
-    core_free_taken: count('전공코어'),
-    core_free_remaining: Math.max(0, req.coreFreeRequired - count('전공코어')),
-    foundation_not_taken: COURSES.filter((c) => c.cat === '전공코어 기초필수' && !taken.has(c.id)).map((c) => c.name),
+    core_free_taken: coreTaken,
+    core_free_remaining: Math.max(0, req.coreFreeRequired - coreTaken),
+    foundation_not_taken: req.foundationIncluded ? COURSES.filter((c) => c.cat === '전공코어 기초필수' && !taken.has(c.id)).map((c) => c.name) : [],
     advanced_required: req.advancedRequired,
     advanced_taken: count('전공심화'),
     advanced_remaining: Math.max(0, req.advancedRequired - count('전공심화')),

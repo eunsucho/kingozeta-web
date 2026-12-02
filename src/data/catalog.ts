@@ -51,16 +51,30 @@ export const COURSE_BY_ID: Record<string, Course> = Object.fromEntries(COURSES.m
 /** 이미 들은 과목 화면에 보여 줄 분류 순서 */
 export const CATEGORY_ORDER: Category[] = ['전공코어 기초필수', '전공코어', '전공심화', '전공실험', '학석공통', '프로젝트', '창업', '교양'];
 
-/** 졸업 요건 (24학번 이후 기본값). 값은 data/graduation.ts 에서 읽는다 */
+/** 학번별 졸업 요건 (화면·규칙 엔진용). 값은 data/graduation.ts(Supabase graduation_summary)에서 읽는다 */
 const REQ24 = getGraduationRequirement(24)!;
-export const GRAD_REQ = {
-  basics: COURSES.filter((c) => c.cat === '전공코어 기초필수').map((c) => c.id),
-  /** 자유 선택 코어 수(기초필수 제외). getGraduationRequirement 와 단일 출처 */
-  coreNeed: REQ24.coreFreeRequired,
-  tenKNeed: 2,
-  /** 전공심화 이수 과목 수 — 팀 명세 V0.3(24학번 이후 전공심화 11개) 기준. 학번별 공식 기준 확인 필요 */
-  advNeed: REQ24.advancedRequired,
-};
+export interface GradReq {
+  /** 따로 세는 기초필수 과목 id (24학번 이후만. 그 전 학번은 빈 배열) */
+  basics: string[];
+  /** 코어로 세는 과목 수: 24학번 이후는 기초필수를 뺀 자유 선택 코어, 그 전은 기초필수 4과목을 포함한 전공코어 전체 */
+  coreNeed: number;
+  /** coreNeed 로 셀 과목 분류 */
+  coreCats: string[];
+  tenKNeed: number;
+  advNeed: number;
+}
+export function gradReqFor(entryYear: number): GradReq {
+  const req = getGraduationRequirement(entryYear) ?? REQ24;
+  return {
+    basics: req.foundationIncluded ? COURSES.filter((c) => c.cat === '전공코어 기초필수').map((c) => c.id) : [],
+    coreNeed: req.coreFreeRequired,
+    coreCats: req.foundationIncluded ? ['전공코어'] : ['전공코어', '전공코어 기초필수'],
+    tenKNeed: req.tenKRequired,
+    advNeed: req.advancedRequired,
+  };
+}
+/** 24학번 이후 기본값 */
+export const GRAD_REQ: GradReq = gradReqFor(24);
 
 export interface Activity {
   id: string;

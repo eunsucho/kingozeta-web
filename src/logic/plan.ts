@@ -1,5 +1,5 @@
 // 규칙 엔진: 과목·활동을 고르고 학기에 배치한다. LLM은 여기서 고른 것만 설명한다.
-import { ACTIVITY_BY_ID, COURSES, COURSE_BY_ID, GRAD_REQ, type Activity, type Course, type Term } from '../data/catalog';
+import { ACTIVITY_BY_ID, COURSES, COURSE_BY_ID, gradReqFor, type Activity, type Course, type Term } from '../data/catalog';
 import { getGraduationRequirement } from '../data/graduation';
 import { FIELDS, type Persona } from '../data/profiles';
 import type { Result } from './scoring';
@@ -34,10 +34,10 @@ export interface CourseRec {
   pre: PreStatus[];
 }
 
-function courseScore(c: Course, r: Result, taken: Set<string>, coreLeft: number, tenKLeft: number) {
+function courseScore(c: Course, r: Result, taken: Set<string>, coreLeft: number, tenKLeft: number, coreCats: string[] = ['전공코어']) {
   let s = 0;
   if (c.cat === '전공코어 기초필수') s += 100;
-  if (c.cat === '전공코어' && coreLeft > 0) s += 18 + (c.field === r.field ? 8 : 0);
+  if (coreCats.includes(c.cat) && c.cat !== '전공코어 기초필수' && coreLeft > 0) s += 18 + (c.field === r.field ? 8 : 0);
   if (c.tenK && tenKLeft > 0) s += 8;
   if (c.field === r.field) {
     if (c.subs?.some((x) => r.tags.includes(x))) s += 16;
@@ -56,12 +56,13 @@ function courseScore(c: Course, r: Result, taken: Set<string>, coreLeft: number,
 
 export function recommendCourses(r: Result, takenIds: string[], profile: Profile, n = 10): CourseRec[] {
   const taken = new Set(takenIds);
-  const coreLeft = Math.max(0, GRAD_REQ.coreNeed - COURSES.filter((c) => c.cat === '전공코어' && taken.has(c.id)).length);
-  const tenKLeft = Math.max(0, GRAD_REQ.tenKNeed - COURSES.filter((c) => c.tenK && taken.has(c.id)).length);
+  const req = gradReqFor(profile.entryYear);
+  const coreLeft = Math.max(0, req.coreNeed - COURSES.filter((c) => req.coreCats.includes(c.cat) && taken.has(c.id)).length);
+  const tenKLeft = Math.max(0, req.tenKNeed - COURSES.filter((c) => c.tenK && taken.has(c.id)).length);
   const now = termIndex(currentTerm(profile));
   const pool = COURSES.filter((c) => !taken.has(c.id) && (c.cat === '전공코어 기초필수' || termIndex(c.term) >= Math.min(now, 4)));
   const ranked = pool
-    .map((c) => ({ c, s: courseScore(c, r, taken, coreLeft, tenKLeft) }))
+    .map((c) => ({ c, s: courseScore(c, r, taken, coreLeft, tenKLeft, req.coreCats) }))
     .sort((a, b) => b.s - a.s || termIndex(a.c.term) - termIndex(b.c.term))
     .slice(0, n)
     .map((x) => x.c);
@@ -99,13 +100,16 @@ export function recommendCourses(r: Result, takenIds: string[], profile: Profile
   }));
 }
 
-export function gradStatus(takenIds: string[]) {
+/** 학번별 졸업요건 충족현황 (교과 가이드 화면). 24학번 전은 기초필수를 따로 세지 않고 전공코어에 넣어 센다 */
+export function gradStatus(takenIds: string[], entryYear = 24) {
   const taken = new Set(takenIds);
+  const req = gradReqFor(entryYear);
+  const isCore = (c: Course) => req.coreCats.includes(c.cat);
   return {
-    basics: { done: GRAD_REQ.basics.filter((id) => taken.has(id)).length, total: GRAD_REQ.basics.length },
-    core: { done: Math.min(GRAD_REQ.coreNeed, COURSES.filter((c) => c.cat === '전공코어' && taken.has(c.id)).length), total: GRAD_REQ.coreNeed, of: COURSES.filter((c) => c.cat === '전공코어').length },
-    tenK: { done: Math.min(GRAD_REQ.tenKNeed, COURSES.filter((c) => c.tenK && taken.has(c.id)).length), total: GRAD_REQ.tenKNeed, of: COURSES.filter((c) => c.tenK).length },
-    adv: { done: Math.min(GRAD_REQ.advNeed, COURSES.filter((c) => c.cat === '전공심화' && taken.has(c.id)).length), total: GRAD_REQ.advNeed },
+    basics: { done: req.basics.filter((id) => taken.has(id)).length, total: req.basics.length },
+    core: { done: Math.min(req.coreNeed, COURSES.filter((c) => isCore(c) && taken.has(c.id)).length), total: req.coreNeed, of: COURSES.filter(isCore).length },
+    tenK: { done: Math.min(req.tenKNeed, COURSES.filter((c) => c.tenK && taken.has(c.id)).length), total: req.tenKNeed, of: COURSES.filter((c) => c.tenK).length },
+    adv: { done: Math.min(req.advNeed, COURSES.filter((c) => c.cat === '전공심화' && taken.has(c.id)).length), total: req.advNeed },
   };
 }
 
@@ -332,15 +336,17 @@ export { getGraduationRequirement } from '../data/graduation';
 export function graduationProgress(entryYear: number, takenIds: string[], recs: { course: Pick<Course, 'id' | 'cat'> }[]) {
   const req = getGraduationRequirement(entryYear);
   if (!req) return null;
-  const count = (cat: string, ids: Iterable<string>) => {
+  const count = (cats: string[], ids: Iterable<string>) => {
     const set = new Set(ids);
-    return COURSES.filter((c) => c.cat === cat && set.has(c.id)).length;
+    return COURSES.filter((c) => cats.includes(c.cat) && set.has(c.id)).length;
   };
   const recIds = recs.map((r) => r.course.id);
-  const mk = (cat: string, required: number) => {
-    const taken = count(cat, takenIds);
-    const recommended = count(cat, recIds.filter((id) => !takenIds.includes(id)));
+  const mk = (cats: string[], required: number) => {
+    const taken = count(cats, takenIds);
+    const recommended = count(cats, recIds.filter((id) => !takenIds.includes(id)));
     return { required, taken, recommended, remaining: Math.max(0, required - taken - recommended) };
   };
-  return { requirement: req, core: mk('전공코어', req.coreFreeRequired), advanced: mk('전공심화', req.advancedRequired) };
+  // 24학번 이후: 자유 선택 코어(기초필수 제외), 그 전: 기초필수 포함 전공코어 전체
+  const coreCats = req.foundationIncluded ? ['전공코어'] : ['전공코어', '전공코어 기초필수'];
+  return { requirement: req, core: mk(coreCats, req.coreFreeRequired), advanced: mk(['전공심화'], req.advancedRequired) };
 }

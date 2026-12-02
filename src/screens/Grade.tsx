@@ -4,7 +4,11 @@ import { Cta, Icon, Progress, Sheet, TopBar } from '../components/ui';
 import { Wheel } from '../components/Wheel';
 import { getState, setState } from '../state/store';
 
-const YEARS = [24, 25, 26].map((y) => ({ value: y, label: `${y}학번` }));
+// 학번 선택지: 16(=16학번 이전) ~ 26. 졸업요건은 학번 구간(~16 / 17~21 / 22~23 / 24~)별로 Supabase graduation_summary 에서 온다
+const MIN_YEAR = 16;
+const MAX_YEAR = 26;
+const yearLabel = (y: number) => (y <= MIN_YEAR ? `${MIN_YEAR}학번 이전` : `${y}학번`);
+const YEARS = Array.from({ length: MAX_YEAR - MIN_YEAR + 1 }, (_, i) => MIN_YEAR + i).map((y) => ({ value: y, label: yearLabel(y) }));
 const TERMS = [
   ...[1, 2, 3, 4].flatMap((g) => [1, 2].map((s) => ({ value: `${g}-${s}`, label: `${g}학년 ${s}학기` }))),
   { value: '5-1', label: '5학년 이상' },
@@ -17,9 +21,9 @@ type Step = 'year' | 'term' | 'done';
 export default function Grade() {
   const nav = useNavigate();
   const p = getState().profile;
-  // 서비스 대상은 24학번 이후. 예전에 저장된 23학번 이전 값은 24로 보정하고 안내한다
-  const legacyYear = !!p && p.entryYear < 24;
-  const [entryYear, setYear] = useState(p && p.entryYear >= 24 ? p.entryYear : 24);
+  // 16 보다 작은 값은 '16학번 이전'으로 본다. 선택지보다 큰 값만 다시 고르게 한다
+  const legacyYear = !!p && p.entryYear > MAX_YEAR;
+  const [entryYear, setYear] = useState(p ? Math.min(MAX_YEAR, Math.max(MIN_YEAR, p.entryYear)) : 24);
   const [term, setTerm] = useState(p ? `${Math.min(p.grade, 5)}-${p.grade >= 5 ? 1 : p.semester}` : '3-1');
   const [step, setStep] = useState<Step>(p && !legacyYear ? 'done' : 'year');
   const [sheet, setSheet] = useState<'year' | 'term' | null>(p && !legacyYear ? null : 'year');
@@ -51,7 +55,7 @@ export default function Grade() {
       <Progress value={step === 'year' ? 0.2 : step === 'term' ? 0.35 : 0.5} />
       <div className="screen">
         <h1 key={title} className="h1 pd-title" style={{ marginTop: 40 }}>{title}</h1>
-        {legacyYear && step === 'year' && <p className="sub">이 서비스는 24학번 이후를 대상으로 해요. 학번을 다시 골라 주세요.</p>}
+        {legacyYear && step === 'year' && <p className="sub">학번을 다시 골라 주세요.</p>}
         <div className="pd-fields">
           {/* 새로 묻는 항목이 위에, 이미 답한 항목은 아래로 쌓인다 */}
           {step !== 'year' && (
@@ -63,7 +67,7 @@ export default function Grade() {
           )}
           <button className="pd-field" onClick={() => setSheet('year')}>
             <span className="pd-l">학번</span>
-            <span className="pd-v">{step === 'year' && sheet === 'year' ? '고르는 중…' : `${entryYear}학번`}</span>
+            <span className="pd-v">{step === 'year' && sheet === 'year' ? '고르는 중…' : yearLabel(entryYear)}</span>
             {Icon.down}
           </button>
         </div>
