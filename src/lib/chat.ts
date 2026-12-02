@@ -6,7 +6,7 @@ import { swapCandidates, type PlanItem, type Ref, type SeniorPlan } from '../log
 import type { Result } from '../logic/scoring';
 import type { ChatMsg, Proposal } from '../state/store';
 import { getState } from '../state/store';
-import { requireAccessToken, FUNCTIONS_URL, LIVE } from './supabase';
+import { callFunction, LIVE } from './supabase';
 
 export interface ChatInput {
   persona: Persona;
@@ -44,14 +44,7 @@ function candidates(input: ChatInput) {
 export async function sendChat(input: ChatInput, h: ChatHandlers, signal?: AbortSignal) {
   if (!LIVE) return mockChat(input, h, signal);
   try {
-    const token = await requireAccessToken();
-    const res = await fetch(`${FUNCTIONS_URL}/senior-chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-      },
+    const res = await callFunction('senior-chat', {
       body: JSON.stringify({
         persona: input.persona,
         participant_code: getState().participantCode || null,

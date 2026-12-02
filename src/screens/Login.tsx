@@ -1,8 +1,8 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Cta, Icon, TopBar } from '../components/ui';
-import { LIVE, signInWithGoogle, signInWithPassword, signUpWithEmail } from '../lib/supabase';
+import { googleEnabled, LIVE, signInWithGoogle, signInWithPassword, signUpWithEmail } from '../lib/supabase';
 import { useApp } from '../state/store';
 
 type Mode = 'pick' | 'signup' | 'login' | 'confirm';
@@ -34,6 +34,10 @@ export default function Login() {
   const [touched, setTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [google, setGoogle] = useState(!LIVE);
+  useEffect(() => {
+    if (LIVE) void googleEnabled().then(setGoogle);
+  }, []);
 
   if (user && mode !== 'confirm') return <Navigate to={next} replace />;
 
@@ -130,11 +134,15 @@ export default function Login() {
         <Cta flush>
           {mode === 'pick' && (
             <>
-              <button className="btn btn-primary" onClick={() => signInWithGoogle().then(() => !LIVE && nav(next, { replace: true }))}>
-                학교 계정으로 시작하기
-              </button>
-              <div style={{ height: 10 }} />
-              <button className="btn btn-white" onClick={() => setMode('signup')}>
+              {google && (
+                <>
+                  <button className="btn btn-primary" onClick={() => signInWithGoogle().then(() => !LIVE && nav(next, { replace: true }))}>
+                    학교 계정으로 시작하기
+                  </button>
+                  <div style={{ height: 10 }} />
+                </>
+              )}
+              <button className={`btn ${google ? 'btn-white' : 'btn-primary'}`} onClick={() => setMode('signup')}>
                 이메일로 가입하기
               </button>
               <button className="btn-link" onClick={() => setMode('login')}>

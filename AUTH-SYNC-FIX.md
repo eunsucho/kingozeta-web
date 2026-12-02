@@ -1,15 +1,40 @@
-# A/B/C authentication and state synchronization patch
+# 로그인·저장 오류 수정
 
-Based on the supplied kingozeta-web-main.zip. Changes: deferred auth callback hydration and token handling; serialized state writes with error handling and retry; authentication, completed survey and saved state checks before AI recommendation. See src/lib/supabase.ts, src/lib/aiPlan.ts, src/lib/chat.ts, src/App.tsx and scripts/test-auth-sync.cjs.
+## 먼저 할 일: DB 권한
 
-## Local verification
+Supabase SQL Editor 에서 `supabase/migrations/20261203000000_grants.sql` 을 실행한다.
+권한이 없으면 코드를 고쳐도 저장은 되지 않는다. 화면 위 안내에 `(42501)` 이 보이면 이 문제다.
+
+확인용 (모두 true 여야 한다):
+
+```sql
+select has_table_privilege('authenticated', 'public.user_state', 'select') as state_read,
+       has_table_privilege('authenticated', 'public.user_state', 'insert') as state_insert,
+       has_table_privilege('authenticated', 'public.user_state', 'update') as state_update,
+       has_table_privilege('authenticated', 'public.plans', 'insert') as plan_insert;
+```
+
+## 원인과 수정
+
+| 증상 | 원인 | 수정 |
+| --- | --- | --- |
+| 비밀번호가 맞아도 로그인 실패 | `user_state` 를 못 읽으면 로그인까지 실패로 처리 | 로그인은 되고, 저장 문제는 화면 위에 따로 안내 |
+| 새로 고치면 로그아웃되고 답이 사라짐 | 연결이 끊겨 세션을 못 받은 것을 로그아웃으로 처리 | 연결 실패와 로그아웃을 구분, 다시 연결되면 저장 |
+| 세션 만료 시 저장 안 된 답이 사라짐 | 세션이 없으면 무조건 비움 | 같은 계정으로 들어오면 이어짐. 다른 계정에는 보이지 않음 |
+| 다른 기기에서 한 내용이 옛 답으로 덮임 | 기기에 남은 답을 항상 우선 | 저장 시각과 미저장 여부로 판단 |
+| 확정한 플랜이 저장되지 않아도 모름 | `plans` 저장 오류를 무시 | 오류를 안내하고 다시 보냄 |
+| 저장이 실패하면 AI 추천도 멈춤 | 저장 성공을 AI 호출 조건으로 둠 | 저장은 최대 5초만 기다리고 AI 는 진행 |
+| AI 호출이 401 로 끝남 | 만료된 토큰을 그대로 사용 | 토큰을 한 번 갱신하고 다시 호출 |
+| 학교 계정 버튼이 항상 오류 | 서버에 Google 로그인이 꺼져 있음 | 켜져 있을 때만 버튼 표시 |
+| 모든 로그인 오류가 비밀번호 오류로 나옴 | 오류 종류를 구분하지 않음 | 비밀번호·네트워크·중복 가입 등을 구분 |
+
+## 확인
 
 ```sh
-npm ci
 node scripts/test-auth-sync.cjs
 npm test
 npm run build
-npm run dev
 ```
 
-The mocked auth-sync regression script passed all eight cases in the assistant environment. Full Vitest suite and Vite production build were not verified because dependencies were unavailable. This archive is source code, not a rebuilt gh-pages branch. No GitHub or Supabase deployment or production data changes were made. Test the real auth/state/AI flow before deploying.
+가짜 서버로 로그인, 저장 거부 후 복구, 오프라인 새로 고침, 로그아웃 후 재로그인을 확인했다.
+팀 Supabase 에서 실제 계정으로는 아직 확인하지 않았다.

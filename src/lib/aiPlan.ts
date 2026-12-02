@@ -8,7 +8,7 @@ import { buildAiSeniorPlan, mergeAiPlan, type AiStageViews, type ExplainView, ty
 import type { Profile } from '../logic/plan';
 import { isComplete } from '../logic/scoring';
 import { getState, setState, type AiRunState, type AppState } from '../state/store';
-import { flushUserState, requireAccessToken, FUNCTIONS_URL, LIVE } from './supabase';
+import { callFunction, flushUserState, requireAccessToken, LIVE } from './supabase';
 
 export const AI_ENABLED = LIVE;
 const PERSONAS: Persona[] = ['industry', 'grad'];
@@ -46,15 +46,13 @@ function assertRun(owner: string, key: string, stage: string) {
 
 async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, body: unknown, owner: string, key: string) {
   assertRun(owner, key, stage);
-  const token = await requireAccessToken().catch((e: Error) => { throw new AiStageError(stage, e.message, true); });
+  await requireAccessToken().catch((e: Error) => { throw new AiStageError(stage, e.message, true); });
   assertRun(owner, key, stage);
   const t0 = performance.now();
   setStage(stage);
   let res: Response;
   try {
-    res = await fetch(`${FUNCTIONS_URL}/${fn}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
+    res = await callFunction(fn, {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(150000),
     });
@@ -116,12 +114,13 @@ export function runAiPlan(opts: { onPhase?: (p: AiPhase) => void; fresh?: boolea
     };
     const time = (stage: string, ms: number) => patchAi((a) => ({ timings: { ...a.timings, [stage]: ms } }));
     try {
-      // AI 실행 직전 인증, 입력 완전성, 실제 DB 저장 성공을 확인한다.
+      // AI 실행 직전 인증과 입력 완전성을 확인하고, 답을 먼저 저장해 둔다.
       setStage('save');
       if (!owner || s0.user?.demo) throw new AiStageError('auth', '로그인한 뒤 추천을 받아 주세요.', true);
       if (!s0.profile || !isComplete(s0.answers)) throw new AiStageError('input', '학적 정보와 설문 응답을 모두 완료해 주세요.', false);
       await requireAccessToken().catch((e: Error) => { throw new AiStageError('auth', e.message, true); });
-      await flushUserState().catch((e: Error) => { throw new AiStageError('save', e.message, true); });
+      // 추천에 쓸 답은 요청에 같이 보내므로 저장이 안 돼도 추천은 막지 않는다 (저장 실패는 위쪽 띠로 알리고 다시 시도한다).
+      await Promise.race([flushUserState().catch(() => undefined), new Promise((ok) => window.setTimeout(ok, 5000))]);
       assertRun(owner, key, 'input');
       // 1차 후보
       if (!getState().ai!.select || !getState().ai!.runId) {

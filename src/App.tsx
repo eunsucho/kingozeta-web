@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { flushUserState, getSyncError, subscribeSyncError } from './lib/supabase';
+import { getSyncError, resync, subscribeSyncError } from './lib/supabase';
 import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { useApp } from './state/store';
 import Intro from './screens/Intro';
@@ -57,7 +57,7 @@ export default function App() {
       {syncError && (
         <aside role="alert" style={{ padding: '12px 16px', background: '#fff3e0', color: '#794300', fontSize: 14 }}>
           {syncError}{' '}
-          {user && <button className="btn-link" onClick={() => void flushUserState().catch(() => undefined)}>저장 다시 시도</button>}
+          {user && <button className="btn-link" onClick={() => void resync()}>다시 시도</button>}
         </aside>
       )}
       <div key={location.pathname} className={motion}>
