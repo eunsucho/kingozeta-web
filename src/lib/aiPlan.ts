@@ -6,8 +6,9 @@ import { SCENES } from '../data/survey';
 import { TYPES, type Persona } from '../data/profiles';
 import { buildAiSeniorPlan, mergeAiPlan, type AiStageViews, type ExplainView, type PlanView, type SelectView } from '../logic/aiPlan';
 import type { Profile } from '../logic/plan';
+import { isComplete } from '../logic/scoring';
 import { getState, setState, type AiRunState, type AppState } from '../state/store';
-import { accessToken, FUNCTIONS_URL, LIVE } from './supabase';
+import { flushUserState, requireAccessToken, FUNCTIONS_URL, LIVE } from './supabase';
 
 export const AI_ENABLED = LIVE;
 const PERSONAS: Persona[] = ['industry', 'grad'];
@@ -35,24 +36,25 @@ export class AiStageError extends Error {
   }
 }
 
-/** 끝나지 않는 Promise 가 화면을 무한 로딩으로 만들지 않도록 시간 제한을 건다 */
-function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
-  return new Promise<T>((ok, ng) => {
-    const t = window.setTimeout(() => ng(onTimeout()), ms);
-    p.then((v) => { window.clearTimeout(t); ok(v); }, (e) => { window.clearTimeout(t); ng(e); });
-  });
+function assertRun(owner: string, key: string, stage: string) {
+  const s = getState();
+  const input = buildAiInput(s);
+  if (s.user?.id !== owner || !input || keyOf(input) !== key || s.ai?.key !== key) {
+    throw new AiStageError(stage, '계정 또는 추천 입력이 변경됐어요. 다시 시도해 주세요.', true);
+  }
 }
 
-async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, body: unknown) {
-  // 로그인 세션 읽기가 멈추는 경우(같은 사이트 탭 여러 개일 때 세션 잠금 대기)를 끊는다
-  const token = await withTimeout(accessToken(), 8000, () => new AiStageError(stage, '로그인 정보를 읽지 못했어요. 이 사이트를 연 다른 탭을 닫고 새로고침해 주세요.', true));
+async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, body: unknown, owner: string, key: string) {
+  assertRun(owner, key, stage);
+  const token = await requireAccessToken().catch((e: Error) => { throw new AiStageError(stage, e.message, true); });
+  assertRun(owner, key, stage);
   const t0 = performance.now();
   setStage(stage);
   let res: Response;
   try {
     res = await fetch(`${FUNCTIONS_URL}/${fn}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? import.meta.env.VITE_SUPABASE_ANON_KEY}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(150000),
     });
@@ -64,6 +66,7 @@ async function call(fn: 'ai-select' | 'ai-plan' | 'ai-explain', stage: string, b
   const json = await res.json().catch(() => null);
   console.info(`[ai] ${stage} ${res.status} ${ms}ms`);
   if (!res.ok || !json || json.error) throw new AiStageError(stage, json?.error?.message ?? `서버 오류 (${res.status})`, json?.error?.retryable ?? res.status >= 500);
+  assertRun(owner, key, stage);
   return { json, ms };
 }
 
@@ -102,20 +105,28 @@ export function runAiPlan(opts: { onPhase?: (p: AiPhase) => void; fresh?: boolea
     const input = buildAiInput(s0);
     if (!input) throw new AiStageError('input', '검사 결과가 없어요.', false);
     const key = keyOf(input);
+    const owner = s0.user?.id ?? '';
     if (opts.fresh || !s0.ai || s0.ai.key !== key) setState({ ai: { key, runId: null, terms: [], paths: {}, details: {}, error: null, timings: {} } });
     patchAi(() => ({ error: null }));
     const wasReady = !opts.fresh && hasAiPlan();
     const fail = (e: unknown) => {
       const err = e instanceof AiStageError ? e : new AiStageError('unknown', (e as Error).message, true);
-      patchAi(() => ({ error: { stage: err.stage, message: err.message, retryable: err.retryable } }));
+      if (getState().user?.id === owner && getState().ai?.key === key) patchAi(() => ({ error: { stage: err.stage, message: err.message, retryable: err.retryable } }));
       throw err;
     };
     const time = (stage: string, ms: number) => patchAi((a) => ({ timings: { ...a.timings, [stage]: ms } }));
     try {
+      // AI 실행 직전 인증, 입력 완전성, 실제 DB 저장 성공을 확인한다.
+      setStage('save');
+      if (!owner || s0.user?.demo) throw new AiStageError('auth', '로그인한 뒤 추천을 받아 주세요.', true);
+      if (!s0.profile || !isComplete(s0.answers)) throw new AiStageError('input', '학적 정보와 설문 응답을 모두 완료해 주세요.', false);
+      await requireAccessToken().catch((e: Error) => { throw new AiStageError('auth', e.message, true); });
+      await flushUserState().catch((e: Error) => { throw new AiStageError('save', e.message, true); });
+      assertRun(owner, key, 'input');
       // 1차 후보
       if (!getState().ai!.select || !getState().ai!.runId) {
         opts.onPhase?.('select');
-        const { json, ms } = await call('ai-select', 'select', { input, fresh: opts.fresh === true });
+        const { json, ms } = await call('ai-select', 'select', { input, fresh: opts.fresh === true }, owner, key);
         patchAi(() => ({ runId: json.run_id, terms: json.terms, select: json.view as SelectView }));
         time('select', ms);
       }
@@ -125,7 +136,7 @@ export function runAiPlan(opts: { onPhase?: (p: AiPhase) => void; fresh?: boolea
         opts.onPhase?.('paths');
         const out = await Promise.allSettled(
           need.map(async (persona) => {
-            const { json, ms } = await call('ai-plan', `plan:${persona}`, { run_id: getState().ai!.runId, persona });
+            const { json, ms } = await call('ai-plan', `plan:${persona}`, { run_id: getState().ai!.runId, persona }, owner, key);
             patchAi((a) => ({ paths: { ...a.paths, [persona]: json.view as PlanView } }));
             time(`plan:${persona}`, ms);
           }),
@@ -133,6 +144,7 @@ export function runAiPlan(opts: { onPhase?: (p: AiPhase) => void; fresh?: boolea
         const bad = out.find((o) => o.status === 'rejected') as PromiseRejectedResult | undefined;
         if (bad) throw bad.reason;
       }
+      assertRun(owner, key, 'paths');
       refreshPlan(!wasReady);
       opts.onPhase?.('ready');
       // 학기별 상세 설명 (2개씩 병렬). 한 학기가 실패해도 나머지는 계속하고, 마지막에 오류로 알린다.
@@ -143,9 +155,10 @@ export function runAiPlan(opts: { onPhase?: (p: AiPhase) => void; fresh?: boolea
         Array.from({ length: Math.min(2, terms.length) }, async () => {
           while (next < terms.length) {
             const term = terms[next++];
+            assertRun(owner, key, `explain:${term}`);
             if (getState().ai!.details[term]) continue;
             try {
-              const { json, ms } = await call('ai-explain', `explain:${term}`, { run_id: getState().ai!.runId, term });
+              const { json, ms } = await call('ai-explain', `explain:${term}`, { run_id: getState().ai!.runId, term }, owner, key);
               patchAi((a) => ({ details: { ...a.details, [term]: json.view as ExplainView } }));
               time(`explain:${term}`, ms);
               refreshPlan(false);
