@@ -45,10 +45,11 @@ export function buildMapping(web, aiCourses) {
   return { slugToAi, how, unmapped, aiOnly: aiCourses.filter((a) => !used.has(a.course_id)).map((a) => ({ course_id: a.course_id, course_name: a.course_name })) };
 }
 
+// 개설여부 기준: Supabase courses.offered_status (2026-2 GLS 수업계획서 목록에 있으면 개설)
 const OFFER_MEANING = {
-  confirmed: '학과 홈페이지에서 개설이 확인된 과목',
-  unconfirmed: '학과 홈페이지에 개설 여부가 적혀 있지 않은 과목(개설 불확실)',
-  not_offered: '학과 홈페이지에 미개설로 표시된 과목(개설 불확실)',
+  confirmed: '2026-2학기 GLS 수업계획서 목록에 있어 개설이 확인된 과목',
+  unconfirmed: '2026-2학기 개설 여부를 확인하지 못한 과목(개설 불확실)',
+  not_offered: '2026-2학기 GLS 수업계획서 목록에 없는 과목(이번 학기 미개설로 봄)',
 };
 
 export function build() {
@@ -109,7 +110,7 @@ export function build() {
   files[`${SHARED}/ai/prompts.generated.mjs`] = `${header}export const PROMPTS = ${JSON.stringify(prompts, null, 1)};\n`;
   files[`${SHARED}/ai/examples.generated.mjs`] = `${header}export const EXAMPLES = ${JSON.stringify(json(SHARED, 'ai/decision-examples.json'))};\n`;
 
-  // 졸업요건: 웹 src/data/graduation.ts 의 복사본 (Edge 는 supabase/ 밖 파일을 import 하지 않는다). 규성 님 DB 연동으로 이 파일이 바뀌면 다시 생성한다.
+  // 졸업요건: 웹 src/data/graduation.ts 의 복사본 (Edge 는 supabase/ 밖 파일을 import 하지 않는다). graduation.ts 의 값은 build-catalog.mjs 가 Supabase graduation_summary 로 채운다.
   files[`${SHARED}/data/graduation.generated.ts`] = `${header}${fs.readFileSync(R('src/data/graduation.ts'), 'utf8')}`;
   files[`${SHARED}/data/ai-data.generated.ts`] =
     `${header}/* eslint-disable */\n// @ts-nocheck\n` +

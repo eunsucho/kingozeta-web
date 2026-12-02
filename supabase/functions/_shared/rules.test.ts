@@ -111,7 +111,7 @@ describe('졸업요건·규칙 문구', () => {
     const g = graduationContext(24, ['ds', 'algo'])!;
     expect(g.core_free_required).toBe(3);
     expect(g.advanced_required).toBe(11);
-    expect(g.source).toBe('temp-constant');
+    expect(g.source).toBe('supabase');
     expect(graduationContext(22, [])).toBeNull();
   });
   it('규칙 문구에 현재 학기와 개수 상한이 들어간다', () => {

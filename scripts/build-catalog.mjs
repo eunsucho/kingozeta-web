@@ -1,13 +1,26 @@
-// 백엔드 수집 데이터(76과목) + 웹 전용 정보 -> src/data/catalog.generated.json (+ 웹 전용 열 seed SQL)
-// 사용: node scripts/build-catalog.mjs
-// 입력(scripts/data): roadmap_2026_with_homepage.json, prereqs_2026_mapping.csv (origin/kyusung/crawler@1e582cf backend/db 사본), web-extra.json (예전 예시 카탈로그에서 뽑은 lean/tenK/subs/theory/why/short)
+// 백엔드 데이터(Supabase 76과목·선수과목·졸업요건) + 웹 전용 정보 -> src/data/catalog.generated.json, src/data/graduation.ts 의 데이터 부분 (+ 웹 전용 열 seed SQL)
+// 사용: node scripts/pull-supabase-data.mjs (Supabase 에서 받기, .env 필요) -> node scripts/build-catalog.mjs -> node scripts/build-ai-data.mjs
+// 입력(scripts/data): supabase_courses.json, supabase_course_prerequisites.json, supabase_graduation_summary.json
+//   (pull-supabase-data.mjs 가 Supabase 에서 받은 파일. 과목·선수과목·개설여부·졸업요건의 기준은 Supabase 다),
+//   web-extra.json (예전 예시 카탈로그에서 뽑은 lean/tenK/subs/theory/why/short)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const D = (f) => path.join(root, 'scripts/data', f);
-const roadmap = JSON.parse(fs.readFileSync(D('roadmap_2026_with_homepage.json'), 'utf8'));
+const snap = (f) => {
+  const j = JSON.parse(fs.readFileSync(D(f), 'utf8'));
+  if (!Array.isArray(j.rows) || j.rows.length !== j.row_count) throw new Error(`${f}: rows/row_count 가 안 맞음`);
+  return j;
+};
+const coursesSnap = snap('supabase_courses.json');
+const prereqSnap = snap('supabase_course_prerequisites.json');
+const gradSnap = snap('supabase_graduation_summary.json');
+// DB 의 빈 값(null)은 예전 입력 파일처럼 '' 로 다룬다
+const roadmap = coursesSnap.rows
+  .filter((r) => r.roadmap_version === '2026')
+  .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null ? '' : v])));
 const webExtra = JSON.parse(fs.readFileSync(D('web-extra.json'), 'utf8'));
 
 // 과목명 정규화: 공백·특수문자 제거 (seed SQL 의 regexp_replace(name,'[^0-9A-Za-z가-힣]','','g') 와 동일)
@@ -28,8 +41,12 @@ const ALIAS = {
 const CAT = { 기초필수: '전공코어 기초필수', 전공코어: '전공코어', 전공심화: '전공심화', 실험실습: '전공실험', 학석공통: '학석공통', 프로젝트: '프로젝트', 창업: '창업', 교양: '교양' };
 const WEBCAT_TO_DB = { '전공코어 기초필수': '기초필수', 전공실험: '실험실습' };
 const FIELD = { A: 'A', E: 'S', W: 'W', C: 'X', S: 'S', X: 'X' };
-const OFFERED = { Yes: 'confirmed', No: 'not_offered', '': 'unconfirmed' };
-const NO_CODE_ID = { '프로그래밍기초와실습(C)': 'cprog', '공학컴퓨터프로그래밍(C++)': 'cppprog', 컴퓨터공학세미나: 'cs_seminar' };
+// 개설여부: Supabase offered_status (2026-2 GLS 수업계획서 목록 기준). 홈페이지 표시값(homepage_offered)은 쓰지 않는다.
+const OFFERED_STATUS = new Set(['confirmed', 'not_offered', 'unconfirmed']);
+// 예전에 학수번호가 없어서 이름으로 id 를 정한 3과목. 12/1 에 학수번호가 생겼지만 저장된 플랜·테스트가 이 id 를 쓰므로 그대로 둔다.
+const FIXED_ID = { '프로그래밍기초와실습(C)': 'cprog', '공학컴퓨터프로그래밍(C++)': 'cppprog', 컴퓨터공학세미나: 'cs_seminar' };
+// 학부생 추천에서 빼는 과목: 메모에 이 말이 있으면 (GLS상 석사/박사 과정)
+const EXCLUDE_NOTE = ['학부생 추천 제외', '석사/박사 과정'];
 
 // ── 웹 과목 <-> DB 과목 매칭 ──
 const byNorm = new Map();
@@ -47,7 +64,7 @@ for (const w of webExtra) {
 }
 
 // ── id / term / field ──
-const idOf = (r) => webOf.get(r)?.w.id ?? (r.course_code ? r.course_code.toLowerCase() : NO_CODE_ID[r.name]);
+const idOf = (r) => webOf.get(r)?.w.id ?? FIXED_ID[r.name] ?? (r.course_code ? r.course_code.toLowerCase() : undefined);
 const idByCode = new Map(), idByName = new Map();
 for (const r of roadmap) {
   const id = idOf(r);
@@ -62,27 +79,12 @@ const termOf = (r) => {
   return { term: `${r.roadmap_year}-${r.roadmap_term || '1'}` };
 };
 
-// ── 선수과목 (연결 결정만) ──
-function parseCsv(t) {
-  const rows = []; let row = [], f = '', q = false;
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-    else if (c === '"') q = true;
-    else if (c === ',') { row.push(f); f = ''; }
-    else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
-    else if (c !== '\r') f += c;
-  }
-  if (f || row.length) { row.push(f); rows.push(row); }
-  const [h, ...b] = rows;
-  return b.filter((x) => x.length > 1).map((x) => Object.fromEntries(h.map((k, i) => [k, x[i] ?? ''])));
-}
-const prereqRows = parseCsv(fs.readFileSync(D('prereqs_2026_mapping.csv'), 'utf8'));
+// ── 선수과목 (Supabase course_prerequisites: 사람이 연결하기로 정한 짝만 들어 있다) ──
+const webIdByDbId = new Map(roadmap.map((r) => [r.id, idOf(r)]));
+const prereqRows = prereqSnap.rows;
 const pre = new Map(); const unresolvedPre = []; let linked = 0;
-const resolve = (code, name) => idByCode.get(code) ?? (idByName.get(norm(name)) ?? [])[0]?.id;
 for (const p of prereqRows) {
-  if (p.decision !== '연결') continue;
-  const cid = resolve(p.course_code, p.course_name), pid = resolve(p.prereq_code, p.prereq_name);
+  const cid = webIdByDbId.get(p.course_id), pid = webIdByDbId.get(p.prereq_course_id);
   if (!cid || !pid) { unresolvedPre.push(p); continue; }
   linked++;
   const a = pre.get(cid) ?? []; if (!a.includes(pid)) a.push(pid); pre.set(cid, a);
@@ -107,10 +109,10 @@ const courses = roadmap.map((r) => {
   if (w?.lean) c.lean = w.lean;
   c.why = w?.why ?? (firstSentence(r.description) || `${r.name} 과목이에요.`);
   c.short = w?.short ?? r.name;
-  c.offered = OFFERED[r.homepage_offered] ?? 'unconfirmed';
+  c.offered = OFFERED_STATUS.has(r.offered_status) ? r.offered_status : 'unconfirmed';
   if (r.course_code) c.courseCode = r.course_code;
   if (r.description) c.description = r.description;
-  if (r.note.includes('학부생 추천 제외')) c.excludeFromRec = true;
+  if (EXCLUDE_NOTE.some((t) => (r.note ?? '').includes(t))) c.excludeFromRec = true;
   if (unknown) c.termUnknown = true;
   if (!w) c.webInfo = false; // why/short 는 자동 대체 문구
   return c;
@@ -150,6 +152,21 @@ end $$;
 `;
 fs.writeFileSync(path.join(root, 'supabase/migrations/20261201000300_courses_web_extra_seed.sql'), sql);
 
+// ── 졸업요건: src/data/graduation.ts 의 생성 구역을 Supabase graduation_summary 로 채운다 ──
+const GRAD_FILE = path.join(root, 'src/data/graduation.ts');
+const BEGIN = '// <generated:graduation_summary>', END = '// </generated:graduation_summary>';
+const gradRows = gradSnap.rows.map((g) => ({
+  fromYear: g.entry_year_from, toYear: g.entry_year_to ?? null, coreRequired: g.core_required,
+  foundationIncluded: g.foundation_included, advancedRequired: g.advanced_required, internshipRequired: g.internship_required ?? null,
+}));
+for (const g of gradRows) for (const k of ['fromYear', 'coreRequired', 'advancedRequired']) if (!Number.isInteger(g[k])) throw new Error('graduation_summary 값 이상: ' + JSON.stringify(g));
+const gradSrc = fs.readFileSync(GRAD_FILE, 'utf8');
+const gi = gradSrc.indexOf(BEGIN), gj = gradSrc.indexOf(END);
+if (gi < 0 || gj < gi) throw new Error('graduation.ts 에 생성 구역 표시가 없음');
+const gradBlock = `${BEGIN}\n// scripts/build-catalog.mjs 가 ${gradSnap.exported_from} (${gradSnap.exported_at}) 로 채운다. 직접 고치지 않는다.\n` +
+  `const ROWS: GraduationRow[] = ${JSON.stringify(gradRows, null, 2)};\n`;
+fs.writeFileSync(GRAD_FILE, gradSrc.slice(0, gi) + gradBlock + gradSrc.slice(gj));
+
 // 보고용 요약
 const summary = {
   total: courses.length, exact: [...webOf.values()].filter((x) => x.how === 'exact').length,
@@ -159,7 +176,9 @@ const summary = {
   noCode: roadmap.filter((r) => !r.course_code).map((r) => r.name),
   termUnknown: courses.filter((c) => c.termUnknown).map((c) => c.name),
   excluded: courses.filter((c) => c.excludeFromRec).map((c) => c.name),
-  prereqLinked: linked, prereqRows: prereqRows.length, unresolvedPre: unresolvedPre.map((p) => `${p.course_name}<-${p.prereq_name}`),
+  source: { courses: `${coursesSnap.exported_from} ${coursesSnap.exported_at}`, prereqs: `${prereqSnap.exported_from} ${prereqSnap.exported_at}`, graduation: `${gradSnap.exported_from} ${gradSnap.exported_at}` },
+  prereqLinked: linked, prereqRows: prereqRows.length, unresolvedPre: unresolvedPre.map((p) => `${p.course_id}<-${p.prereq_course_id}`),
+  graduationRows: gradRows.length,
   fieldNotes,
   offered: Object.fromEntries(['confirmed', 'unconfirmed', 'not_offered'].map((k) => [k, courses.filter((c) => c.offered === k).length])),
 };

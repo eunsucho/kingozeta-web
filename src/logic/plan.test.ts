@@ -68,7 +68,7 @@ describe('graduationProgress', () => {
   const r2 = result([4, 0, 4, 0, 4], [4, 0, 4, 0, 0], ['SC03', 'SC07'], [2, 2]);
   const recs2 = recommendCourses(r2, TAKEN, P);
   it('24학번 이후 요건은 코어 7(자유 3)·심화 11, 23학번 이전은 null', () => {
-    expect(getGraduationRequirement(24)).toMatchObject({ coreRequired: 7, coreFreeRequired: 3, foundationIncluded: true, advancedRequired: 11, source: 'temp-constant' });
+    expect(getGraduationRequirement(24)).toMatchObject({ coreRequired: 7, coreFreeRequired: 3, foundationIncluded: true, advancedRequired: 11, internshipRequired: true, source: 'supabase' });
     expect(getGraduationRequirement(26)?.coreRequired).toBe(7);
     expect(getGraduationRequirement(23)).toBeNull();
     expect(graduationProgress(23, TAKEN, recs2)).toBeNull();

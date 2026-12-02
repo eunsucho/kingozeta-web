@@ -47,7 +47,7 @@ describe('정상 흐름 (가짜 OpenAI, 지원 님 검증 코드 그대로)', ()
     expect(selReq.request.model).toBe('gpt-6.1-terra');
     expect(selReq.request.reasoning.effort).toBe('medium');
     expect(selReq.input.student_context.constraints.placement_rules.length).toBeGreaterThan(3);
-    expect(selReq.input.student_context.constraints.graduation.source).toBe('temp-constant');
+    expect(selReq.input.student_context.constraints.graduation.source).toBe('supabase');
     expect(selReq.input.candidates.every((c: any) => c.offered_terms && Array.isArray(c.prerequisites))).toBe(true);
     // 이수 과목·석박사 전용은 후보에 없다
     const ids = selReq.input.candidates.map((c: any) => c.course_id);
